@@ -15,7 +15,7 @@ subroutine refineBlock(params, hvy_block, hvyID, tree_ID, hvy_mask)
     integer(kind=ik)                    :: g                                    ! grid parameter
     integer(kind=ik), dimension(3)      :: Bs
     real(kind=rk), allocatable, save    :: data_predict_fine(:,:,:,:)  ! data fields for interpolation
-    integer(kind=ik)                    :: lgt_free_id, free_hvy_id, lgt_id, level, idx_d(2,3)
+    integer(kind=ik)                    :: lgt_free_id, free_hvy_id, lgt_id, level, idx_d(2,3), ix, iy, iz, color
     integer(kind=tsize)                 :: treecode
     logical                             :: mask_solid
     real(kind=rk)                       :: mask_color_mother
@@ -76,37 +76,31 @@ subroutine refineBlock(params, hvy_block, hvyID, tree_ID, hvy_mask)
     ! non-moving body (body_moves=="no").
 
     mask_solid = .false.
-    mask_color_mother = 0.0_rk
+    mask_color_mother = 1.0_rk
 
+    ! initialization of mask for newly created blocks, if using selective mask update.
     if (present(hvy_mask)) then
-        if (size(hvy_mask,5) > 1) then
+        if ((size(hvy_mask,5) > 1) .and. params%selective_mask_update .and. params%selectiveMaskUpdateReady) then
 
-            mask_solid = maxval(hvy_mask(g+1:Bs(1)+g, &
-                                        g+1:Bs(2)+g, &
-                                        merge(1, 1+g, dim==2):merge(1, Bs(3)+g, dim==2), &
-                                        1, hvyID)) > 1.0e-12_rk
+            do iz = merge(1, 1+g, dim==2), merge(1, Bs(3)+g, dim==2) 
+                do iy = g+1, Bs(2)+g
+                    do ix = g+1, Bs(1)+g
 
-            mask_color_mother = hvy_mask(g+1, g+1, merge(1, 1+g, dim==2), 5, hvyID)
+                        ! color of this point
+                        color = int( hvy_mask(ix,iy,iz,5,hvyID), kind=ik )
 
+                        if ( (hvy_mask(ix,iy,iz,1,hvyID) > 1.0e-12) .and. (any(color == params%colors_timeIndependentMask)) ) then
+                            ! mask is nonzero and part of the body - this is a solid block
+                            ! the newly created blocks will be chi==1 and the color that we find here already
+                            mask_solid = .true.
+                            mask_color_mother = hvy_mask(ix,iy,iz,5,hvyID)
+                        endif
+
+                    enddo
+                enddo
+            enddo
         endif
     endif
-
-    ! In case the selective mask update is used, blocks could potentially be refined on the inside  
-    ! of the insect (or the outside). We therefore need to check the chi-value of the mother block.
-    !motherBlock_is_mask = .false.
-    !if (present(hvy_mask)) then
-    !    if (size(hvy_mask,5) > 1 .and. dim == 3) then
-
-    !        ! since the interface is never refined (not flagged for 
-    !        ! refinement), we really only need to check one point
-    !        motherBlock_is_mask = (hvy_mask(g+1,g+1,g+1,1,hvyID) == 1.0_rk)
-
-    !        if (motherBlock_is_mask) then
-    !            motherBlock_color = hvy_mask(g+1,g+1,g+1,5,hvyID)
-    !        endif
-
-    !    endif
-    !endif
 
 
     ! create all 4 or 8 new daughters

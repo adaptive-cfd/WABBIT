@@ -1097,6 +1097,8 @@ subroutine init_full_tree(params, tree_ID, set_ref, Jmin_set, verbose_check, hvy
                     if (present(hvy_mask)) then
                         if (size(hvy_mask,5) > 1) then  ! hvy_mask may be a dummy allocation with size 1,1,1,1,1 for physics modules without penalization
                             hvy_mask(:,:,:,:,hvy_merge_id) = 0.0_rk
+                            hvy_mask(:,:,:,5,hvy_merge_id) = 1.0_rk
+
                             if (maxval(hvy_mask(g+1:Bs(1)+g, g+1:Bs(2)+g, merge(1, 1+g, params%dim==2):merge(1, Bs(3)+g, params%dim==2), 1, hvy_ID)) > 1.0e-12_rk) then
                                 hvy_mask(:,:,:,1,hvy_merge_id) = 1.0_rk
                                 hvy_mask(:,:,:,5,hvy_merge_id) = hvy_mask(g+1, g+1, merge(1, 1+g, params%dim==2), 5, hvy_ID)

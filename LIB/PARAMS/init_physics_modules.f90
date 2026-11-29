@@ -14,7 +14,7 @@ subroutine init_physics_modules( params, filename, N_mask_components)
 
   implicit none
 
-  type (type_params), intent(in) :: params
+  type (type_params), intent(inout) :: params
   ! number of grid-dependent (and not time-dependend qtys) is decided by the physics modules
   integer(kind=ik), intent(out) :: N_mask_components
   character(len=*), intent(in) :: filename
@@ -30,7 +30,6 @@ subroutine init_physics_modules( params, filename, N_mask_components)
   ! call the initialization routines for the physics module that is in use.
   ! WABBIT decides how many ghost nodes we have (because the versions >=2024 determine G 
   ! automatically depending on the wavelet). Therefore, we pass the number.
-  call READ_PARAMETERS_meta( params%physics_type, filename, N_mask_components, params%g )
+  call READ_PARAMETERS_meta( params%physics_type, filename, N_mask_components, params%g, params%colors_timeIndependentMask )
   
-
 end subroutine

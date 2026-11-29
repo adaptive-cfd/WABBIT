@@ -25,9 +25,11 @@ subroutine merge_blocks( params, hvy_block, lgt_blocks_to_merge, hvy_mask )
     integer(kind=ik)                    :: hvy_ids(8), tree_ID          ! list of block ids, proc ranks
 
     integer(kind=tsize)                 :: treecode
-    integer(kind=ik)                    :: i1, i2, im, i, g, level, lgt_merge_id, Jmax, hvy_merge_id, N
-    real(kind=rk)                       :: chi_max, chi_max_all, mask_color_merged
+    integer(kind=ik)                    :: i1, i2, im, i, g, level, lgt_merge_id, Jmax, hvy_merge_id, N, ix, iy ,iz, color, dim
     integer(kind=ik), dimension(3)      ::  icoars1, icoars2, icoarsm, Bs, ifine1, ifine2
+
+    logical :: mask_solid
+    real(kind=rk) :: mask_color_mother
 
     ! NOTE: after 24/08/2022, the arrays lgt_active/lgt_n hvy_active/hvy_n as well as lgt_sortednumlist,
     ! hvy_neighbors and tree_N are global variables included via the module_forestMetaData. This is not
@@ -37,8 +39,9 @@ subroutine merge_blocks( params, hvy_block, lgt_blocks_to_merge, hvy_mask )
 
     ! number of blocks to be merged
     N_merge = size(lgt_blocks_to_merge,1)
-    Bs = params%Bs
-    g  = params%g
+    Bs   = params%Bs
+    g    = params%g
+    dim  = params%dim
     Jmax = params%Jmax
     ! details of merged block
     level = lgt_block( lgt_blocks_to_merge(1), IDX_MESH_LVL )
@@ -123,25 +126,46 @@ subroutine merge_blocks( params, hvy_block, lgt_blocks_to_merge, hvy_mask )
         ! get heavy id of merge block
         call lgt2hvy( hvy_merge_id, lgt_merge_id, data_rank(1), params%number_blocks )
 
-        ! For the selective mask update (mask_time_independent_part): set a constant mask on
-        ! the merged mother block - the mask is not restricted like the state vector. If any
-        ! sister contains solid (chi>0), the mother gets chi=1 with that sister's (constant)
-        ! color, otherwise chi=0. Exact for families without smoothing layer (protected from
-        ! coarsening by threshold_mask); otherwise the mother is regenerated in createMask_tree.
+        ! initialization of mask for newly created block, if using selective mask update.
         if (present(hvy_mask)) then
-            if (size(hvy_mask,5) > 1) then
-                chi_max_all = 0.0_rk
-                mask_color_merged = 0.0_rk
+            if ((size(hvy_mask,5) > 1) .and. params%selective_mask_update .and. params%selectiveMaskUpdateReady) then
+                ! The newly created, merged block initializes the mask function at this point, if selective
+                ! mask update is used, to avoid leftover garbage that might be in the memory. Without selective mask,
+                ! this is not necessary as the mask is reset when creating it. 
+                hvy_mask(:,:,:,:,hvy_merge_id) = 0.0_rk
+                hvy_mask(:,:,:,5,hvy_merge_id) = 1.0_rk
+
+                ! figure out if the 4 or 8 blocks to be merged are INSIDE the solid body/bodies
+                ! that is/are not deleted. If so, the initialization is with constant chi=1 and the color
+                ! that was there before. 
+                mask_solid = .false.
+                mask_color_mother = 1.0_rk
+
                 do i = 1, N_merge
-                    chi_max = maxval(hvy_mask(g+1:Bs(1)+g, g+1:Bs(2)+g, merge(1, 1+g, params%dim==2):merge(1, Bs(3)+g, params%dim==2), 1, hvy_ids(i)))
-                    if (chi_max > chi_max_all) then
-                        chi_max_all = chi_max
-                        mask_color_merged = hvy_mask(g+1, g+1, merge(1, 1+g, params%dim==2), 5, hvy_ids(i))
+                    do iz = merge(1, 1+g, dim==2), merge(1, Bs(3)+g, dim==2) 
+                        do iy = g+1, Bs(2)+g
+                            do ix = g+1, Bs(1)+g
+
+                                ! color of this point
+                                color = int( hvy_mask(ix,iy,iz,5,hvy_ids(i)), kind=ik )
+
+                                if ( (hvy_mask(ix,iy,iz,1,hvy_ids(i)) > 1.0e-12) .and. (any(color == params%colors_timeIndependentMask)) ) then
+                                    ! mask is nonzero and part of the body - this is a solid block
+                                    mask_solid = .true.
+                                    mask_color_mother = hvy_mask(ix,iy,iz,5,hvy_ids(i))
+                                endif
+
+                            enddo
+                        enddo
+                    enddo
+
+                    ! one match is enough
+                    if (mask_solid) then
+                        hvy_mask(:,:,:,1,hvy_merge_id) = 1.0_rk
+                        hvy_mask(:,:,:,5,hvy_merge_id) = mask_color_mother
+                        exit
                     endif
                 enddo
-                hvy_mask(:,:,:,:,hvy_merge_id) = 0.0_rk
-                hvy_mask(:,:,:,5,hvy_merge_id) = mask_color_merged
-                if (chi_max_all > 1.0e-12_rk) hvy_mask(:,:,:,1,hvy_merge_id) = 1.0_rk
             endif
         endif
 

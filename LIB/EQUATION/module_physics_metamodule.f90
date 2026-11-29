@@ -49,22 +49,6 @@ contains
 
         select case ( physics )
         case ('ACM-new')
-            select case (stage)
-            case ("init_stage", "time-dependent-part")
-                ! a full resett of the mask is not necessary
-                ! for the selective mask update a specific reset for the 
-                ! time-dependent mask is included in create_mask_3D_ACM
-
-                ! do nothing
-            case ("all-parts")
-                ! Reset of the entire mask
-                mask = 0.0_rk
-                mask(:,:,:,5) = 1.0_rk
-            case default
-                call abort(1313, "Unknown mask stage")
-
-            end select
-
             if (size(mask,3)==1) then
                 call create_mask_2D_ACM( time, x0, dx, Bs, g, mask, stage )
             else
@@ -73,31 +57,11 @@ contains
 
         case ('ConvDiff-new')
             ! not implemented yet (this module does not use penalization)
-            mask = 0.0_rk
-            mask(:,:,:,5) = 1.0_rk
 
         case ('navier_stokes')
-            mask = 0.0_rk
-            mask(:,:,:,5) = 1.0_rk
             call create_mask_NSTOKES( time, x0, dx, Bs, g, mask, stage )
 
         case ('NSPP')
-            select case (stage)
-            case ("init_stage", "time-dependent-part")
-                ! a full resett of the mask is not necessary
-                ! for the selective mask update a specific reset for the 
-                ! time-dependent mask is included in create_mask_3D_ACM
-
-                ! do nothing
-            case ("all-parts")
-                ! Reset of the entire mask
-                mask = 0.0_rk
-                mask(:,:,:,5) = 1.0_rk
-            case default
-                call abort(1313, "Unknown mask stage")
-
-            end select
-
             if (size(mask,3)==1) then
                 call create_mask_2D_NSPP( time, x0, dx, Bs, g, mask, stage )
             else
@@ -145,7 +109,7 @@ contains
     !> \brief main level wrapper routine to read parameters in the physics module. It reads
     !> from the same ini file as wabbit, and it reads all it has to know. note in physics modules
     !> the parameter struct for wabbit is not available.
-    subroutine READ_PARAMETERS_meta( physics, filename, N_mask_components, g )
+    subroutine READ_PARAMETERS_meta( physics, filename, N_mask_components, g, colors_timeIndependentMask )
         implicit none
         character(len=*), intent(in) :: physics
         ! number of grid-dependent (and not time-dependend qtys) is decided by the physics modules
@@ -155,21 +119,36 @@ contains
         integer(kind=ik), intent(in) :: g
         character(len=*), intent(in) :: filename
 
+        ! returns the list of colors that are not deleted during selective mask update. May contain negative values 
+        ! (even though negative colors are forbidden normally) - this is the same as "none". For example, (/ 2, -1 /) means
+        ! keep only color 2 (second slot unused).
+        integer(kind=ik), allocatable, intent(out) :: colors_timeIndependentMask(:)
+
         ! default is none (for navier-stokes and convection-diffusion)
         N_mask_components = 0
 
+        if ( allocated(colors_timeIndependentMask) ) deallocate(colors_timeIndependentMask)
+
         select case ( physics )
         case ('ACM-new')
-            call READ_PARAMETERS_ACM( filename, N_mask_components, g )
+            call READ_PARAMETERS_ACM( filename, N_mask_components, g, colors_timeIndependentMask )
+
+        case ('NSPP')
+            call READ_PARAMETERS_NSPP( filename, N_mask_components, g, colors_timeIndependentMask )
 
         case ('ConvDiff-new')
             call READ_PARAMETERS_convdiff( filename, g )
 
+            ! dummy allocation (should not be required; just for safety)
+            allocate(colors_timeIndependentMask(1:1))
+            colors_timeIndependentMask = -1_ik
+
         case ('navier_stokes')
             call READ_PARAMETERS_NStokes( filename, N_mask_components, g )
 
-        case ('NSPP')
-            call READ_PARAMETERS_NSPP( filename, N_mask_components, g )
+            ! dummy allocation (should not be required; just for safety)
+            allocate(colors_timeIndependentMask(1:1))
+            colors_timeIndependentMask = -1_ik
 
         case default
             call abort(1212,'unknown physics...say whaaat?')

@@ -6,7 +6,7 @@ subroutine createMask_tree(params, time, hvy_mask, hvy_tmp)
     real(kind=rk), intent(in)              :: time
     real(kind=rk), intent(inout)           :: hvy_mask(:, :, :, :, :)
     real(kind=rk), intent(inout)           :: hvy_tmp(:, :, :, :, :)
-    integer(kind=ik)                       :: k, lgt_id, Bs(1:3), g, hvy_id, iter, Jactive, Jmax
+    integer(kind=ik)                       :: k, lgt_id, Bs(1:3), g, hvy_id, iter, Jactive, Jmax, ix, iy, iz, color
     real(kind=rk)                          :: x0(1:3), dx(1:3)
     logical                                :: force_all_parts
     real(kind=rk)                          :: t_block, t_cycle
@@ -28,8 +28,8 @@ subroutine createMask_tree(params, time, hvy_mask, hvy_tmp)
     ! This stage is executed once per call, before processing individual blocks.
     call CREATE_MASK_meta( params%physics_type, time, x0, dx, Bs, g, hvy_mask(:,:,:,:,1), "init_stage" )
 
-    ! By default, recompute all mask components.
-    force_all_parts                                              = .true.
+    ! Default: try to use selective mask update
+    force_all_parts                                              = .false.
     ! Selective updates must be explicitly requested (currently implemented only for insects 
     ! using RK4) and require a time-independent mask component and a 3D simulation.
     if (.not. params%selective_mask_update) force_all_parts      = .true.
@@ -68,13 +68,21 @@ subroutine createMask_tree(params, time, hvy_mask, hvy_tmp)
 
             ! convert given hvy_id to lgt_id for block spacing routine
             call hvy2lgt( lgt_id, hvy_id, params%rank, params%number_blocks )
+
             ! get block spacing for RHS
             call get_block_spacing_origin( params, lgt_id, x0, dx )
 
-            call CREATE_MASK_meta( params%physics_type, time, x0, dx, Bs, g, hvy_mask(:,:,:,:,hvy_id), "all-parts" )
+            ! for consistency, we clean the mask array here (we need to have the selective
+            ! cleaning in this routine below, so all mask cleaning is at the same place)
+            hvy_mask(:,:,:,:,hvy_id) = 0.0_rk
+            hvy_mask(:,:,:,5,hvy_id) = 1.0_rk
 
+            ! mask resetting is done in the wrapper routine:
+            call CREATE_MASK_meta( params%physics_type, time, x0, dx, Bs, g, hvy_mask(:,:,:,:,hvy_id), "all-parts" )
         enddo
         call toc( "createMask_tree (createCompleteMaskDirect_tree)", 66, MPI_Wtime()-t_block )
+
+        ! if (params%rank == 0) write(*,*) "Full mask update: time=",time
 
         ! we're done, all parts of mask function are created, leave routine now
         return
@@ -99,9 +107,33 @@ subroutine createMask_tree(params, time, hvy_mask, hvy_tmp)
             ! get block spacing for RHS
             call get_block_spacing_origin( params, lgt_id, x0, dx )
 
+            ! delete all time-dependent parts of the mask function (keep only time-independent parts)
+            do iz = merge(1, 1+g, params%dim==2), merge(1, Bs(3)+g, params%dim==2) 
+                do iy = g+1, Bs(2)+g
+                    do ix = g+1, Bs(1)+g
+
+                        ! color of this point
+                        color = int( hvy_mask(ix,iy,iz,5,hvy_id), kind=ik )
+                        
+                        ! delete time-dependent parts (not the colors we keep!)
+                        ! if the selective mask is not used, the list of colors is (/-1/), so nothing will be kept.
+                        if ( .not. (any(color == params%colors_timeIndependentMask)) ) then
+                            ! delete
+                            hvy_mask(ix,iy,iz,:,hvy_id) = 0.0_rk
+                            hvy_mask(ix,iy,iz,5,hvy_id) = 1.0_rk
+                        endif
+
+                    enddo
+                enddo
+            enddo
+
+
             call CREATE_MASK_meta( params%physics_type, time, x0, dx, Bs, g, hvy_mask(:,:,:,:,hvy_id), "time-dependent-part" )
 
         enddo
+
+        ! if (params%rank == 0) write(*,*) "Selective mask update: time=",time
+
   
         call toc( "createMask_tree (time-dependent-part)", 68, MPI_Wtime()-t_block )
     endif

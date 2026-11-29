@@ -146,10 +146,15 @@ contains
   ! main level wrapper routine to read parameters in the physics module. It reads
   ! from the same ini file as wabbit, and it reads all it has to know. note in physics modules
   ! the parameter struct for wabbit is not available.
-  subroutine READ_PARAMETERS_NSPP( filename, N_mask_components, g )
+  subroutine READ_PARAMETERS_NSPP( filename, N_mask_components, g, colors_timeIndependentMask )
     implicit none
 
     character(len=*), intent(in) :: filename
+    ! returns the list of colors that are not deleted during selective mask update. May contain negative values 
+    ! (even though negative colors are forbidden normally) - this is the same as "none". For example, (/ 2, -1 /) means
+    ! keep only color 2 (second slot unused).
+    integer(kind=ik), allocatable, intent(out) :: colors_timeIndependentMask(:)
+
     integer(kind=ik) :: mpicode, nx_max, n_entries
     real(kind=rk) :: dx_min, dt_min_vpm, dt_min_nu
     character(len=cshort) :: Bs_str, Bs_conc
@@ -614,6 +619,26 @@ contains
             params_nspp%u_lamballais(:,:,3) = reshape(buffer_array, (/nx_max, nx_max/))
         endif
     enddo
+
+    ! mask colors used for selective mask update, those colors are not deleted during the udpate
+    if (n_insects > 0) then
+        allocate(colors_timeIndependentMask(1:n_insects))
+        do insect_id = 1, n_insects
+            if (Insects(insect_id)%body_moves == "no") then
+                colors_timeIndependentMask(insect_id) = Insects(insect_id)%color_body
+            else
+                colors_timeIndependentMask(insect_id) = -1_ik
+            endif
+        enddo
+        if (params_nspp%mpirank == 0) then
+            write(*,*) "Selective mask update: colors for time-independent mask (body)=", colors_timeIndependentMask
+        endif
+    else
+        ! dummy
+        allocate(colors_timeIndependentMask(1:1))
+        colors_timeIndependentMask = -1_ik
+    endif
+
 
     ! now initialze force arrays for colors at last, because we know how many colors we have
     allocate( params_nspp%force_color(1:3, 1:ncolors), params_nspp%moment_color(1:3, 1:ncolors), params_nspp%mask_volume(1:ncolors), params_nspp%usolid_max_color(1:3, 1:ncolors), params_nspp%usolid_min_color(1:3, 1:ncolors) )

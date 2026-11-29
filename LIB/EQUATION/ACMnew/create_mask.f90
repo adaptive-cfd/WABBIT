@@ -82,38 +82,18 @@ subroutine create_mask_3D_acm( time, x0, dx, Bs, g, mask, stage )
             ! simply do not delete the body and only update the wings (time-dependent-part)
             case ("time-dependent-part")
                 if (Insects(insect_id)%body_moves == "no") then
-
-                    ! Delete everything except the static body
-                    do iz = g+1, Bs(3)+g
-                        do iy = g+1, Bs(2)+g
-                            do ix = g+1, Bs(1)+g
-
-                                if (mask(ix,iy,iz,5) /= real(Insects(insect_id)%color_body, kind=rk)) then
-                                    
-                                    ! Reset mask function and solid velocity
-                                    mask(ix,iy,iz,1:4) = 0.0_rk
-                                    ! Reset color
-                                    mask(ix,iy,iz,5) = 1.0_rk
-
-                                endif
-
-                            enddo
-                        enddo
-                    enddo
-
-                    ! now create the time-dependent wing mask
-                    call draw_insect_wings( time, x0-dble(g)*dx, dx, mask(:,:,:,1), &
-                    mask(:,:,:,5), mask(:,:,:,2:4), Insects(insect_id))
+		    ! Draw only the time dependent part (=wings in case the body is at rest)
+                    call draw_insect_wings( time, x0-dble(g)*dx, dx, mask(:,:,:,1), mask(:,:,:,5), mask(:,:,:,2:4), Insects(insect_id))
                 else
+                    ! Draw the time dependent part, which in the case of moving bodies is the entire animal
 
                     ! usually moving bodies would use the all-parts path and the mask function
                     ! is resett in CREATE_MASK_meta, however incase there is a user error, we
-                    ! include a mask resett and recreation of the entire insect here
-                    ! Note: insect module is ghost-nodes aware, but requires origin shift.
+                    ! include a mask reset and recreation of the entire insect here.
                     mask = 0.0_rk
                     mask(:,:,:,5) = 1.0_rk
+                    ! Note: insect module is ghost-nodes aware, but requires origin shift.
                     call Draw_Insect( time, Insects(insect_id), x0-dble(g)*dx, dx, mask(:,:,:,1), mask(:,:,:,5), mask(:,:,:,2:4))
-                    
                 endif
 
             case ("all-parts")

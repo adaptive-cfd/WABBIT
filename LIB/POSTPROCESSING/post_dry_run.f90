@@ -334,45 +334,6 @@ subroutine post_dry_run(params)
             ! write the kinematics file for the insects
             if (is_insect) call write_insect_data(time)
 
-            ! we compute the mask (and sponge) volume for each color and write it to a file
-            mask_volume(:) = 0.0_rk
-            sponge_volume = 0.0_rk
-            do k = 1, hvy_n(tree_ID_flow)
-                hvy_id = hvy_active(k,tree_ID_flow)
-                call hvy2lgt(lgt_id, hvy_id, params%rank, params%number_blocks)
-                call get_block_spacing_origin( params, lgt_id, x0, dx )
-
-                ! loop over all points
-                do iz = merge(1, g+1, params_acm%dim==2), merge(1, Bs(3)+g, params_acm%dim==2)
-                    do iy = g+1, Bs(2)+g
-                        do ix = g+1, Bs(1)+g
-                            ! add volume of this point to the correct color
-                            color = int(hvy_mask(ix,iy,iz,5,hvy_id))
-                            if (color == 0 .or. color > size(mask_volume)) then
-                                call abort(071120251, "Error: Dry run generated a mask with color outside of range.")
-                            endif
-                            mask_volume(color) = mask_volume(color) + hvy_mask(ix,iy,iz,1,hvy_id) * product(dx(1:params%dim))
-                        enddo
-                    enddo
-                enddo
-                if (save_sponge) then
-                    ! sponge volume is in 6th entry
-                    sponge_volume = sponge_volume + sum(hvy_mask(g+1:Bs(1)+g, g+1:Bs(2)+g, merge(1, g+1, params%dim==2):merge(1, Bs(3)+g, params%dim==2), 6, hvy_id)) * product(dx(1:params%dim))
-                endif
-            enddo
-
-            ! allreduce to get the total volume for each color
-            call MPI_ALLREDUCE(MPI_IN_PLACE, mask_volume, 100, MPI_DOUBLE_PRECISION, MPI_SUM, WABBIT_COMM, ierr)
-            call MPI_ALLREDUCE(MPI_IN_PLACE, sponge_volume, 1, MPI_DOUBLE_PRECISION, MPI_SUM, WABBIT_COMM, ierr)
-            
-            ! usually, the physics module know how many colors there are, but we do not have access to it. 
-            ! So let's just assume 20 and write 20 values plus sponge volume
-            if (save_sponge) then
-                call append_t_file( 'mask_volume.t', (/time, mask_volume(1:20), sponge_volume/) )
-            else
-                call append_t_file( 'mask_volume.t', (/time, mask_volume(1:20)/) )
-            endif
-
             ! before (possible) pruning, we sync the ghosts
             call sync_ghosts_tree( params, hvy_mask, tree_ID_flow )
 
@@ -413,6 +374,49 @@ subroutine post_dry_run(params)
                 write( fname,'(a, "_", a, ".h5")') "color", trim(adjustl(timestr(time)))
                 call saveHDF5_tree(fname, time, -1_ik, 5, params, hvy_mask, treeID, no_sync=pruned)
             endif
+
+            !***********************************************************************
+            ! mask volume
+            !***********************************************************************
+            ! we compute the mask (and sponge) volume for each color and write it to a file
+            mask_volume(:) = 0.0_rk
+            sponge_volume = 0.0_rk
+            do k = 1, hvy_n(tree_ID_flow)
+                hvy_id = hvy_active(k,tree_ID_flow)
+                call hvy2lgt(lgt_id, hvy_id, params%rank, params%number_blocks)
+                call get_block_spacing_origin( params, lgt_id, x0, dx )
+
+                ! loop over all points
+                do iz = merge(1, g+1, params_acm%dim==2), merge(1, Bs(3)+g, params_acm%dim==2)
+                    do iy = g+1, Bs(2)+g
+                        do ix = g+1, Bs(1)+g
+                            ! add volume of this point to the correct color
+                            color = int(hvy_mask(ix,iy,iz,5,hvy_id))
+                            if (color == 0 .or. color > size(mask_volume)) then
+                                call abort(071120251, "Error: Dry run generated a mask with color outside of range.")
+                            endif
+                            mask_volume(color) = mask_volume(color) + hvy_mask(ix,iy,iz,1,hvy_id) * product(dx(1:params%dim))
+                        enddo
+                    enddo
+                enddo
+                if (save_sponge) then
+                    ! sponge volume is in 6th entry
+                    sponge_volume = sponge_volume + sum(hvy_mask(g+1:Bs(1)+g, g+1:Bs(2)+g, merge(1, g+1, params%dim==2):merge(1, Bs(3)+g, params%dim==2), 6, hvy_id)) * product(dx(1:params%dim))
+                endif
+            enddo
+
+            ! allreduce to get the total volume for each color
+            call MPI_ALLREDUCE(MPI_IN_PLACE, mask_volume, 100, MPI_DOUBLE_PRECISION, MPI_SUM, WABBIT_COMM, ierr)
+            call MPI_ALLREDUCE(MPI_IN_PLACE, sponge_volume, 1, MPI_DOUBLE_PRECISION, MPI_SUM, WABBIT_COMM, ierr)
+            
+            ! usually, the physics module know how many colors there are, but we do not have access to it. 
+            ! So let's just assume 20 and write 20 values plus sponge volume
+            if (save_sponge) then
+                call append_t_file( 'mask_volume.t', (/time, mask_volume(1:20), sponge_volume/) )
+            else
+                call append_t_file( 'mask_volume.t', (/time, mask_volume(1:20)/) )
+            endif
+
                 
                 
             time = time + params%write_time

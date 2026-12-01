@@ -1,23 +1,17 @@
 module module_wing_deformation
     use module_globals
     use module_ini_files_parser_mpi
-    use generic_functions_module
 
     implicit none
-    ! A wise programmer once told me:
-    ! ""I usually find it helpful to use the private keyword by itself initially, which specifies
-    ! that everything within the module is private unless explicitly marked public.""
     PRIVATE
 
-    PUBLIC :: add_deformation_velocity, check_deformation_velocity, break_down_into_simple_model, material2wing, wing2material
+    PUBLIC :: add_deformation_velocity, check_deformation_velocity, material2wing, wing2material
     PUBLIC :: deformation_model
 
 
     type deformation_model
-        ! Jonas: Initialise variables for the deformed wing. These Variables are given in a deformation file under [Deformation]
 
-        ! I might want to edit the way I calculate the deformation later, so I'm trying to make this as modular as I can
-
+        ! Initialise variables for the deformed wing. These variables are given in the section [deformation] as part of the wing kinematics.
         character(len=clong) :: model_name
         character(len=clong) :: filename
         character(len=clong) :: units
@@ -29,12 +23,6 @@ module module_wing_deformation
         real(kind=rk) :: flexion_angle
         real(kind=rk) :: pivot_flexion(1:3)
         LOGICAL :: deinsect_verbose = .true.
-
-        ! end goal: describe using an arbitrary (continuous) function of time and y coordinate
-        ! the deformation angle D_alpha is treated as a separable function of time and space. the time function is A_tilde, the angle distribution is D_alpha_tilde
-
-        type(generic_function1D) :: A_tilde
-        type(generic_function1D) :: D_alpha_tilde
 
         ! a twist offset is problematic when we have an fseries, since the function is then no longer separable. 
         ! to mitigate this, we store the twist offset as a separate array of fourier coefficients, which is added to alpha (feathering angle) in the main flapping motion subroutine.
@@ -63,31 +51,6 @@ module module_wing_deformation
 
     contains
 
-    subroutine break_down_into_simple_model(model)
-        ! function to turn derived models into basic models. you only need to call this once when reading in parameters. This also converts those pesky degrees into radians
-
-        type(deformation_model), INTENT(INOUT) :: model
-        integer :: i
-        real(kind=rk) :: alpha_tip
-        real(kind=rk) :: alpha_root
-        real(kind=rk) :: R = 1.0_rk
-        model%flexion_angle = 3.141592654_rk * model%flexion_angle / 180.0_rk
-
-        select case (model%model_name)
-            case("WalkerTaylor_clean")
-
-                ! don't try to translate these models
-
-            case default
-                call abort(23673, "model not selected!")
-
-
-        endselect
-
-
-
-    end subroutine
-
     subroutine material2wing(time, x_mat, model, side)
 
         implicit none
@@ -112,48 +75,46 @@ module module_wing_deformation
 
                 x_wing = x_mat
 
-                ! more generic case. Here, we assume that the angle distribution follows a prescribed function with a derivative along the y(mat) axis and a time derivative.
-                ! We define a material coordinate inherent to the wing, which describes a material point independent of deformation. 
-                ! This falls together with the wing coordinate in the rigid case.
-                ! x_c_mat_w denotes the points that lie in the centreplane of the wing's material coordinates.
+                ! Implement a twisting model according to Walker, S. M., & Taylor, G. K. (n.d.). A semi-empirical model of the aerodynamics of manoeuvring insect flight.
+                ! A continuous mapping is used here to describe the mapping x^(mat) -> x^(w), in which cross sections of the wing's midplane are rotated.
+                ! by a local twisting angle around the axis from the wing root to the wing tip ( equivalent to the wing's y - axis).
+                ! This twisting angle distribution Dalpha(y^(mat)) is assumed to be linear and is thus characterised by a single gradient dDalpha/dt per wing per timestep.
 
+                ! The rigid wing plane coincides with the material coordinates of the wing.
                 x_c_mat_w = x_mat
+
+                ! define the midplane coordinates of the wing by setting the z-component to 0
                 x_c_mat_w(3) = 0
-
                 
-                ! IMPORTANT!!!!A At the beginning I calculated using active rotations rather than passive rotations, as should have been the norm. The angle has been negated for now
-                ! So we effectively conduct a passive rotation, but for readability, this will be changed...
                 ! calculate the deformation angle
-
                 dDalpha_dy = -model%dDalpha_dy
 
-                ! yes, this is confusing. Bear in mind that walker and taylor define their angles relative to the right wing
+                ! Flip the angle sign for the left wing (in the convention of Walker and Taylor, the gradient is described in the right wing COS).
                 if (side == "L") then
                     dDalpha_dy = -dDalpha_dy
                 endif
 
                 D_alpha = dDalpha_dy * x_mat(2)
 
-                ! factor to rescale our normal to 1
-
+                ! factor to normalise our bases
                 normalisation = 1 / sqrt(dDalpha_dy ** 2 * x_mat(1) ** 2 + 1)
 
-                ! row wise calculation of the surface normal. I
-                ! IMPORTANT!!!!A At the beginning I calculated using active rotations rather than passive rotations, as should have been the norm. The angle has been negated for now
-                ! So we effectively conduct a passive rotation, but for readability, this will be changed...
-
-                e_n_mat_w(1) = normalisation * sin(D_alpha)
-                e_n_mat_w(2) = - normalisation * dDalpha_dy * x_mat(1)
+                ! row wise calculation of the surface normal. Derived from the cross product of the derivatives that lie tangential to the twisted midplane.
+                e_n_mat_w(1) = -normalisation * sin(D_alpha)
+                e_n_mat_w(2) = -normalisation * dDalpha_dy * x_mat(1)
                 e_n_mat_w(3) = normalisation * cos(D_alpha)
 
-                ! section-wise rotation around the flexion axis of the centreplane of the material coordinates
-                
+                ! section-wise rotation of the material midplane by Dalpha(y^(mat))
                 x_c_mat_w(1) = cos(D_alpha)*x_mat(1)
                 x_c_mat_w(2) = x_mat(2)
                 x_c_mat_w(3) = sin(D_alpha)*x_mat(1)
 
-                ! By definition, the z coordinate is normal to the material x, y plane. Extrude normally to the centreplane, but describe this extrusion in the wing system
-
+                ! Add thickness to the wing by extruding the wing normally to the twisted midplane. 
+                ! This method of extrusion allows us to assume constant thickness of the material wing, 
+                ! meaning that our constant-thickness assumption needed for many SDFs, e.g. the flat plygonal wing,
+                ! stays accurate. Note that the mapping is neverthless NOT volume-preserving, especially for large extrusions or high deformation.
+                ! For conventional wing thickness of ~3% and a twisting gradient of up to roughly 150°/R, this warping remains acceptable. 
+                ! This can be double-checked using a rectangular planiform wing as an "edge case" (contains the maximum possible distance to the rotation axis).
                 x_wing(1) = x_c_mat_w(1) + x_mat(3) * e_n_mat_w(1) 
                 x_wing(2) = x_c_mat_w(2) + x_mat(3) * e_n_mat_w(2) 
                 x_wing(3) = x_c_mat_w(3) + x_mat(3) * e_n_mat_w(3) 
@@ -164,32 +125,83 @@ module module_wing_deformation
         end select
     end subroutine material2wing
 
-    subroutine wing2material(time, x_mat, deformation, side)
+    subroutine wing2material(time, x_w, model, side)
 
-        ! Map material coordinates inherent to the wing to their position in wing coordinates. This is expensive and not exact, which is why we only use this to approximate the bonding box corners!
-        ! x_mat^(mat) -> x_mat^(w)
+    ! Inverse of material2wing: wing coordinates -> material coordinates.
+    ! The (x, z*N) plane is the material (x, z*N) rotated by D_alpha(y_mat), so for a given y_mat
+    ! x_mat and z_mat follow in closed form, and the problem reduces to one scalar equation in y_mat.
 
-        implicit none
-        real(kind=rk), intent(in)  :: time
-        real(kind=rk), intent(inout) :: x_mat(1:3)
-        real(kind=rk) :: x_w(1:3)
-        ! use the same type and intent as in your wing2material interface
-        type(deformation_model), intent(in) :: deformation
-        character(len=1), intent(in) :: side
-        real(kind=rk) :: xt(1:3), res(1:3)
-        integer :: it
+    implicit none
+    real(kind=rk), intent(in)    :: time
+    real(kind=rk), intent(inout) :: x_w(1:3)
+    type(deformation_model), intent(in) :: model
+    character(len=1), intent(in) :: side
 
-        x_w = x_mat
-        do it = 1, 20
-            xt = x_w
-            call material2wing(time, xt, deformation, side)
-            res = xt - x_mat
-            if (maxval(abs(res)) < 1.0e-7_rk) exit
-            x_w = x_w - res
-        enddo
-        x_mat = x_w
-    end subroutine wing2material
+    real(kind=rk) :: x_mat(1:3), rho2, y_lo, y_hi, S, C, D_alpha, dDalpha_dy
+    real(kind=rk) :: normalisation, w, f, df, y_new
+    integer :: it
+    logical :: newton_ok
 
+    dDalpha_dy = -model%dDalpha_dy
+
+    ! walker and taylor define their angles relative to the right wing
+    if (side == "L") then
+        dDalpha_dy = -dDalpha_dy
+    endif
+
+    ! bracket for y_mat: |x_mat * w| <= (x_w^2 + z_w^2) / 2, hence f(y_lo) <= 0 <= f(y_hi)
+    ! bound the result in order to handle overlapping geometry
+    rho2 = x_w(1) ** 2 + x_w(3) ** 2
+    y_lo = x_w(2) - 0.5_rk * abs(dDalpha_dy) * rho2
+    y_hi = x_w(2) + 0.5_rk * abs(dDalpha_dy) * rho2
+
+    x_mat(2) = x_w(2)   ! initial guess: rigid case
+
+    do it = 1, 100
+        D_alpha = dDalpha_dy * x_mat(2)
+        S = sin(D_alpha)
+        C = cos(D_alpha)
+
+        ! rotate (x_w, z_w) back by -D_alpha
+        x_mat(1) =  x_w(1) * C + x_w(3) * S
+        w        = -x_w(1) * S + x_w(3) * C
+
+        f = x_mat(2) - x_w(2) - dDalpha_dy * x_mat(1) * w
+        if (abs(f) < 1.0e-13_rk * (1.0_rk + abs(x_w(2)))) exit
+
+        ! keep the bracket valid
+        if (f > 0.0_rk) then
+            y_hi = x_mat(2)
+        else
+            y_lo = x_mat(2)
+        endif
+
+        df = 1.0_rk + dDalpha_dy ** 2 * (x_mat(1) ** 2 - w ** 2)
+        newton_ok = abs(df) > 1.0e-14_rk
+        if (newton_ok) then
+            y_new = x_mat(2) - f / df
+            if (y_new <= y_lo .or. y_new >= y_hi) newton_ok = .false.
+        endif
+        if (.not. newton_ok) y_new = 0.5_rk * (y_lo + y_hi)   ! bisection fallback
+
+        x_mat(2) = y_new
+    end do
+
+    ! recompute everything with the final y_mat
+    D_alpha = dDalpha_dy * x_mat(2)
+    S = sin(D_alpha)
+    C = cos(D_alpha)
+
+    x_mat(1) =  x_w(1) * C + x_w(3) * S
+    w        = -x_w(1) * S + x_w(3) * C
+
+    ! w = z_mat * normalisation, so divide (N must use the final x_mat(1))
+    normalisation = 1 / sqrt(dDalpha_dy ** 2 * x_mat(1) ** 2 + 1)
+    x_mat(3) = w / normalisation
+
+    x_w = x_mat
+
+end subroutine wing2material
 
     subroutine add_deformation_velocity(time, x_wing, u_s_w, model, side)
         type(deformation_model), intent(in) :: model
@@ -207,18 +219,17 @@ module module_wing_deformation
             
             case("walkerTaylor_clean")
 
-
-                ! model according to Walker, S. M., & Taylor, G. K. (n.d.). A semi-empirical model of the aerodynamics of manoeuvring insect flight.
+                ! The deformation velocity is calculated in the frame of the rigid wing system and describes the velocity component of the deforming wing relative to the rigid wing system.
+                ! Out-of-plane velocity components introduced by the flapping motion are accounted for separately, since this rotational velocity is applied to the deformed wing in 
+                ! the main SDF subroutine. 
 
                 x_mat = x_wing
-
-                ! translate these coordinates to the pivot of the flexion line, so we can align our rotation axis with the primary flexion line
 
                 x_c_mat_w = x_mat
                 x_c_mat_w(3) = 0
 
-                ! IMPORTANT!!!!A At the beginning I calculated using active rotations rather than passive rotations, as should have been the norm. The angle has been negated for now
-                ! So we effectively conduct a passive rotation, but for readability, this will be changed...
+                ! At the beginning I calculated using active rotations rather than passive rotations, as should have been the norm. The angle is therefore negated  here instead of 
+                ! changing all the signs that follow.
                 ! calculate the deformation angle
 
                 dDalpha_dy = -model%dDalpha_dy
@@ -240,7 +251,7 @@ module module_wing_deformation
                    dDalpha_dy * &
                    dDalpha_dydt
 
-                ! row wise calculation of the time derivate of the surface normal
+                ! row wise calculation of the time derivative of the surface normal, i.e. the velocity component itroduced by a point's distance from the midplane
 
                 de_n_mat_w_dt(1) = normalisationdot * sin(D_alpha) &
                                     + normalisation * cos(D_alpha) * &
@@ -255,10 +266,9 @@ module module_wing_deformation
                     - normalisation * sin(D_alpha) * &
                     dDalpha_dydt * x_c_mat_w(2)
 
-                ! finally we can calculate the velocity. start by calculating the velocity of the material centre plane and then add the velocity component through the distance normal to the surface
+                ! finally we can calculate the velocity. Start by calculating the velocity of the material centre plane and then add the velocity component through the distance normal to the surface
 
-                ! Calculate the velocity of the material centre plane
-                ! in the flexion-line frame.
+                ! Calculate the velocity of the wing's midplane.
 
                 u_midplane(1) = -x_c_mat_w(1) * sin(D_alpha) * &
                         dDalpha_dydt * x_c_mat_w(2)

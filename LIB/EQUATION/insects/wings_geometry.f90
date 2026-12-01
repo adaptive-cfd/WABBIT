@@ -1522,7 +1522,6 @@ subroutine draw_wing_polygon(xx0, ddx, mask, mask_color, us, Insect, color_wing,
                     end if
 
                     us(ix,iy,iz,1:3) = matmul(transpose(M_b2w), v_tmp)
-                    n_wr = n_wr + 1
 
                 endif
 
@@ -2115,35 +2114,6 @@ subroutine Setup_WingShape(Insect, wingID)
     Insect%Wings(wingID)%xc = -0.0716018
     Insect%Wings(wingID)%WingShapeType = "fourier"  ! for readability only; default set in type(diptera) definition
 
-
-    !---------------------------------------------------------------------------
-    ! initialization for superSTl wing
-    !---------------------------------------------------------------------------
-    case("superSTLWing")
-        if ((.not. allocated(Insect%wings(wingID)%superstl_wing%superstl_mat)) .or. (.not. allocated(Insect%wings(wingID)%superstl_wing%superstl_w))) then
-
-            DEALLOCATE(Insect%wings(wingID)%superstl_wing%superstl_mat)
-            DEALLOCATE(Insect%wings(wingID)%superstl_wing%superstl_w)
-
-            if (root) write(*,'("INSECT WING: STL: init start")')
-            if (root) write(*,'("INSECT WING: STL: file=",A)') Insect%wings(wingID)%superstl_wing%fname
-
-            call count_lines_in_ascii_file_mpi(Insect%wings(wingID)%superstl_wing%fname, ntri, 0)
-
-            if (root) write(*,'("INSECT WING: STL: file length is ntri=", i7 )') ntri
-
-            allocate( Insect%wings(wingID)%superstl_wing%superstl_mat(1:ntri,1:30) )
-            allocate( Insect%wings(wingID)%superstl_wing%superstl_w(1:ntri,1:30) )
-
-            ! No scaling or origin shift is applied: we assume you did that when generating
-            ! the superSTL file. The data is thus understood in the body coordinate system.
-            call read_array_from_ascii_file_mpi(Insect%wings(wingID)%superstl_wing%fname, Insect%wings(wingID)%superstl_wing%superstl_mat, 0)
-            call read_array_from_ascii_file_mpi(Insect%wings(wingID)%superstl_wing%fname, Insect%wings(wingID)%superstl_wing%superstl_w, 0)
-
-            call generate_edges_and_points(Insect%wings(wingID)%superstl_wing)
-            if (root) write(*,'("INSECT WING: STL: read from file...done! We are good to go.")')
-        endif
-
     case default
 
         ! if all other options fail, we still might load coefficients from file:
@@ -2385,32 +2355,6 @@ subroutine Setup_WingShape_from_inifile( Insect, wingID, fname )
         if (root) then
             write(*,'("Polygon wing shape from ini-file: read ",i0," points from polygon_points")') a
         endif
-
-    case("superSTLWing")
-        call read_param_mpi(ifile,"Wing","fname",Insect%Wings(wingID)%superstl_wing%fname, "dummy.sstl")
-                if ((.not. allocated(Insect%wings(wingID)%superstl_wing%superstl_mat)) .or. (.not. allocated(Insect%wings(wingID)%superstl_wing%superstl_w))) then
-
-            DEALLOCATE(Insect%wings(wingID)%superstl_wing%superstl_mat)
-            DEALLOCATE(Insect%wings(wingID)%superstl_wing%superstl_w)
-
-            if (root) write(*,'("INSECT WING: STL: init start")')
-            if (root) write(*,'("INSECT WING: STL: file=",A)') Insect%wings(wingID)%superstl_wing%fname
-
-            call count_lines_in_ascii_file_mpi(Insect%wings(wingID)%superstl_wing%fname, Insect%wings(wingID)%superstl_wing%ntri, 0)
-
-            if (root) write(*,'("INSECT WING: STL: file length is ntri=", i7 )') Insect%wings(wingID)%superstl_wing%ntri
-
-            allocate( Insect%wings(wingID)%superstl_wing%superstl_mat(1:Insect%wings(wingID)%superstl_wing%ntri,1:30) )
-            allocate( Insect%wings(wingID)%superstl_wing%superstl_w(1:Insect%wings(wingID)%superstl_wing%ntri,1:30) )
-
-            ! No scaling or origin shift is applied: we assume you did that when generating
-            ! the superSTL file. The data is thus understood in the body coordinate system.
-            call read_array_from_ascii_file_mpi(Insect%wings(wingID)%superstl_wing%fname, Insect%wings(wingID)%superstl_wing%superstl_mat, 0)
-            call read_array_from_ascii_file_mpi(Insect%wings(wingID)%superstl_wing%fname, Insect%wings(wingID)%superstl_wing%superstl_w, 0)
-
-            call generate_edges_and_points(Insect%wings(wingID)%superstl_wing)
-            if (root) write(*,'("INSECT WING: STL: read from file...done! We are good to go.")')
-        endif
         
     case default
         call abort(6652, "ini file for wing does not seem to be correct type...")
@@ -2609,37 +2553,6 @@ subroutine set_wing_bounding_box( Insect, wingID)
         end do
 
         Insect%Wings(wingID)%wing_bounding_box(1:4) = (/xmin, xmax, ymin, ymax/)
-
-    case("superSTLWing")
-        !         yw
-        !         ^
-        !         |
-        !  ymax   |    +-----------------+
-        !         |    |      P4 o       |
-        !         |    |        / \      |
-        !         |    |       /   o P3  |
-        !         |    |  P5 o     |     |
-        !         |    |     \     |     |
-        !         |    |      \    o P2  |
-        !         |    |       \  /      |
-        !         |    |        o P1     |
-        !  ymin   |    +-----------------+
-        !         |
-        !         o------------------------------> xw
-        !            xmin               xmax     
-        
-        ! 3D box
-        
-
-        ! write(*,*) "BBOX: ", Insect%Wings(wingID)%triangle_mesh%vertices
-        ! ! x = chord direction, y = span direction
-        xmin = minval( Insect%Wings(wingID)%superstl_wing%verts(:, 1) )
-        xmax = maxval( Insect%Wings(wingID)%superstl_wing%verts(:, 1) )
-        ymin = minval( Insect%Wings(wingID)%superstl_wing%verts(:, 2) )
-        ymax = maxval( Insect%Wings(wingID)%superstl_wing%verts(:, 2) )
-
-        Insect%Wings(wingID)%wing_bounding_box(1:4) = (/xmin, xmax, ymin, ymax/)
-
 
         case("polygon")
         !         yw

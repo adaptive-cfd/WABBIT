@@ -3,7 +3,7 @@ subroutine load_kine_init(Insect)
 
   type(diptera), intent(inout) :: Insect
 
-  integer :: nk, nc
+  integer :: nk, nc, i
 
   if (root) then
     write(*,*) "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"
@@ -14,12 +14,6 @@ subroutine load_kine_init(Insect)
 
   call count_lines_in_ascii_file_mpi(Insect%infile_kineloader, nk, n_header=1)
   call count_cols_in_ascii_file_mpi(Insect%infile_kineloader, nc, n_header=1)
-
-  if (nc /= 43) then
-    write(*,*) nc
-    call abort(1111251,"The kineloader file should have 43 columns (see f90 ode for naming of indiv. columns)")
-  endif
-
   ! number of time steps read from file
   Insect%nk = nk
 
@@ -27,6 +21,23 @@ subroutine load_kine_init(Insect)
     write(*,*) "nk=", nk
     write(*,*) "nc=", nc
   endif
+  ! Read in a different amount of entries, depending on whether the wing is rigid or not.
+  ! If the wing is not rigid, the additional columns describe the temporal evolution of the constant twist gradient.
+  if ((nc /= 43) .and. (nc /= 51)) then
+    write(*,*) nc
+    call abort(1111251,"The kineloader file should have 43 columns fro a rigid wing or 51 columns for a nonrigid wing (see f90 ode for naming of indiv. columns)")
+  endif
+
+  if (nc==51) then
+    write(*,*) "deformable wing coefficients detected! setting rigid wing to false and using a linear twist model."
+    do i = 1,4
+      Insect%Wings(i)%rigid=.false.
+      Insect%Wings(i)%deformation%model_name="walkerTaylor_clean"
+    enddo
+  endif
+
+
+
 
   ! 1   0   time
   ! 2   1   body_center_g_x
@@ -71,7 +82,15 @@ subroutine load_kine_init(Insect)
   ! 41  40  phi_R2_dt
   ! 42  41  theta_R2
   ! 43  42  theta_R2_dt
-  allocate( Insect%data_kineloader(1:nk, 1:43) )
+  ! 44  43  Dalpha_gradient_L
+  ! 45  44  Dalpha_gradient_L_dt
+  ! 46  45  Dalpha_gradient_R
+  ! 47  46  Dalpha_gradient_R_dt
+  ! 48  47  Dalpha_gradient_L2
+  ! 49  48  Dalpha_gradient_L2_dt
+  ! 50  49  Dalpha_gradient_R2
+  ! 51  50  Dalpha_gradient_R2_dt
+  allocate( Insect%data_kineloader(1:nk, 1:nc) )
 
   call read_array_from_ascii_file_mpi(Insect%infile_kineloader, Insect%data_kineloader, n_header=1)
 
@@ -96,7 +115,7 @@ subroutine wing_kine_interp(time, Insect, wingID, phi, alpha, theta, phi_dt, alp
   real(kind=rk), intent(out) :: phi, alpha, theta, phi_dt, alpha_dt, theta_dt
 
   ! column indices for interpolation (see documentaion above), one-based indexing
-  integer(kind=ik) :: ialpha, itheta, iphi
+  integer(kind=ik) :: ialpha, itheta, iphi, iDalpha_dr
 
   if (.not. Insect%kineloader_initialized) then
     call abort(3010251,"kinematics_loader is not initialized but wing_kine_interp is called")
@@ -112,18 +131,22 @@ subroutine wing_kine_interp(time, Insect, wingID, phi, alpha, theta, phi_dt, alp
 
   select case ( wingID )
   case (1) !("left")
+    iDalpha_dr = 44
     ialpha = 20
     itheta = 24
     iphi   = 22
   case (2) !("right")
+    iDalpha_dr = 46
     ialpha = 26
     itheta = 30
     iphi   = 28
   case (3) !("left2")
+    iDalpha_dr = 48
     ialpha = 32
     itheta = 36
     iphi   = 34
   case (4) !("right2")
+    iDalpha_dr = 50
     ialpha = 38
     itheta = 42
     iphi   = 40
@@ -135,7 +158,16 @@ subroutine wing_kine_interp(time, Insect, wingID, phi, alpha, theta, phi_dt, alp
   call hermite1d(Insect%nk, Insect%data_kineloader(:,1), Insect%data_kineloader(:,iphi), Insect%data_kineloader(:,iphi+1), time, phi, phi_dt)
   call hermite1d(Insect%nk, Insect%data_kineloader(:,1), Insect%data_kineloader(:,ialpha), Insect%data_kineloader(:,ialpha+1), time, alpha, alpha_dt)
   call hermite1d(Insect%nk, Insect%data_kineloader(:,1), Insect%data_kineloader(:,itheta), Insect%data_kineloader(:,itheta+1), time, theta, theta_dt)
-end subroutine
+  if (.not. Insect%Wings(WingID)%rigid) then
+
+    ! if the wing i nonrigid and the kineloader is called, there have to be entries for the gradients and their time deriatives. 
+    ! If not return a error.
+    
+    call hermite1d(Insect%nk, Insect%data_kineloader(:,1), Insect%data_kineloader(:,iDalpha_dr), Insect%data_kineloader(:,iDalpha_dr+1), time,Insect%Wings(wingID)%deformation%dDalpha_dy,Insect%Wings(wingID)%deformation%dDalpha_dydt)
+
+  endif
+
+  end subroutine
 
 
 !~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

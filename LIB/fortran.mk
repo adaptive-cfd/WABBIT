@@ -24,8 +24,7 @@ MFILES = module_forestMetaData.f90 module_globals.f90 module_params.f90 module_t
 	module_simple_geometry.f90 module_shock.f90 module_pipe_flow.f90\
 	module_MOR.f90 module_sparse_operators.f90 module_stl_file_reader.f90\
 	module_t_files.f90 module_saving.f90 module_fft.f90 module_poisson.f90 module_NSPP.f90 module_geometry.f90\
-	module_wing_deformation.f90 module_trimesh.f90\
-	generic_functions_module.f90# Jonas module_sync_ghosts_redundantGrid.f90 module_sync_ghosts_uniqueGrid.f90
+	module_wing_deformation.f90# Jonas module_sync_ghosts_redundantGrid.f90 module_sync_ghosts_uniqueGrid.f90
 MOBJS := $(MFILES:%.f90=$(OBJDIR)/%.o)
 
 # Source code directories (colon-separated):
@@ -227,9 +226,9 @@ $(OBJDIR)/module_wing_deformation.o: module_wing_deformation.f90 \
 	
 	
 $(OBJDIR)/module_insects.o: module_insects.f90 $(OBJDIR)/module_insects_integration_flusi_wabbit.o $(OBJDIR)/module_geometry.o \
-	body_geometry.f90 body_motion.f90 rigid_solid_time_stepper.f90 wings_geometry.f90 wing_deformation_init.f90\
+	body_geometry.f90 body_motion.f90 rigid_solid_time_stepper.f90 wings_geometry.f90 \
 	wings_motion.f90 insect_init_clean.f90 $(OBJDIR)/module_wing_deformation.o \
-	kineloader.f90 $(OBJDIR)/module_t_files.o $(OBJDIR)/module_stl_file_reader.o $(OBJDIR)/module_trimesh.o
+	kineloader.f90 $(OBJDIR)/module_t_files.o $(OBJDIR)/module_stl_file_reader.o 	
 	$(FC) $(FFLAGS) -c -o $@ $< $(LDFLAGS)
 
 $(OBJDIR)/module_geometry.o: module_geometry.f90 $(OBJDIR)/module_globals.o $(OBJDIR)/module_helpers.o $(OBJDIR)/module_ini_files_parser_mpi.o \
@@ -392,8 +391,8 @@ $(OBJDIR)/module_MOR.o: module_MOR.f90  \
 $(OBJDIR)/generic_functions_module.o: generic_functions_module.f90 $(OBJDIR)/module_globals.o
 	$(FC) $(FFLAGS) -c -o $@ $< $(LDFLAGS)
 
-$(OBJDIR)/module_trimesh.o: module_trimesh.f90 $(OBJDIR)/module_globals.o $(OBJDIR)/module_helpers.o
-	$(FC) $(FFLAGS) -c -o $@ $< $(LDFLAGS)
+#$(OBJDIR)/module_trimesh.o: module_trimesh.f90 $(OBJDIR)/module_globals.o $(OBJDIR)/module_helpers.o
+#	$(FC) $(FFLAGS) -c -o $@ $< $(LDFLAGS)
 
 # Compile remaining objects from Fortran files.
 $(OBJDIR)/%.o: %.f90 $(MOBJS)

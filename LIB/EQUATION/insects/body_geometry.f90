@@ -1560,7 +1560,7 @@ subroutine draw_body_superSTL(x0, dx, mask, mask_color, us, Insect)
                 ! outside of the body
                 tmp = step( abs(signed_distance+0.5_rk*shell_thickness), 0.5_rk*shell_thickness, Insect%L_smooth, Insect%safety, Insect%smoothing_type_int )
 
-                if (mask(ix,iy,iz) <= tmp) then
+                if ((mask(ix,iy,iz) <= tmp).and.(tmp >= 1.0e-12_rk)) then
                     mask(ix,iy,iz) = tmp
                     mask_color(ix,iy,iz) = color_body
                 endif

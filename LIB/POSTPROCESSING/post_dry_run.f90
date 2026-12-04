@@ -439,6 +439,9 @@ subroutine post_dry_run(params)
 
             if (io_error > 0) exit
 
+            ! remove old grid
+            call delete_tree(params, tree_ID_flow)
+
             ! read in the file
             call readHDF5vct_tree( (/fname/), params, hvy_mask, tree_ID_flow, time=time)
 

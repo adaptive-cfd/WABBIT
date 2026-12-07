@@ -16,21 +16,23 @@ subroutine post_dry_run(params)
 
     implicit none
 
-    integer(kind=ik)                    :: ierr             ! MPI error variable
-    integer(kind=ik)                    :: number_procs     ! number of processes
-    real(kind=rk)                       :: t0, t1, t2       ! cpu time variables for running time calculation
-    type (type_params), intent(inout)   :: params           ! user defined parameter structure
+    integer(kind=ik)                  :: ierr                 ! MPI error variable
+    real(kind=rk)                     :: t0                   ! cpu time variable for running time calculation
+    type (type_params), intent(inout) :: params               ! user defined parameter structure
 
-    real(kind=rk), allocatable          :: hvy_mask(:, :, :, :, :), hvy_tmp(:, :, :, :, :)
-    real(kind=rk)                       :: time             ! time loop variables
-    character(len=cshort)               :: headers(1:100)
-    character(len=chuge)                :: filename, fname, grid_list, dummy
-    integer(kind=ik) :: k, lgt_id, Bs(1:3), g, hvy_id, iter, Jmax, Jmin, Jmin_equi, Jnow, Nmask, io_error, lgt_n_old, lgt_n_new, iteration, ix, iy, iz, color, treeID
-    real(kind=rk) :: x0(1:3), dx(1:3), time_start, time_final, mask_volume(1:100), sponge_volume
-    logical :: pruned, help1, help2, save_us, iterate, error_OOM, save_color, save_sponge, include_tfinal, is_insect, first_snapshot
-    type(inifile) :: FILE
-    real(kind=rk), allocatable          :: hvy_block(:, :, :, :, :)
-    logical :: moving_insect_body
+    real(kind=rk), allocatable        :: hvy_mask(:, :, :, :, :), hvy_tmp(:, :, :, :, :)
+    real(kind=rk)                     :: time                 ! time loop variables
+    character(len=cshort)             :: headers(1:100)
+    character(len=chuge)              :: filename, fname, grid_list
+    integer(kind=ik)                  :: k, lgt_id, Bs(1:3), g, hvy_id, Jmax, Jmin, Jmin_equi, &
+                                         Jnow, Nmask, io_error, lgt_n_old, lgt_n_new, iteration, &
+                                         ix, iy, iz, color, treeID
+    real(kind=rk)                     :: x0(1:3), dx(1:3), time_start, time_final, &
+                                         mask_volume(1:100), sponge_volume
+    logical                           :: pruned, help1, help2, save_us, iterate, error_OOM, &
+                                         save_color, save_sponge, include_tfinal, is_insect, &
+                                         first_snapshot
+    real(kind=rk), allocatable        :: hvy_block(:, :, :, :, :)
 
     ! NOTE: after 24/08/2022, the arrays lgt_active/lgt_n hvy_active/hvy_n as well as lgt_sortednumlist,
     ! hvy_neighbors, tree_N and lgt_block are global variables included via the module_forestMetaData. This is not
@@ -188,12 +190,6 @@ subroutine post_dry_run(params)
     is_insect = .false.
     if (any(params_acm%geometries(:) == "Insect") &
     .or. any(params_acm%geometries(:)=="cylinder-free").or.any(params_acm%geometries(:)=="sphere-free").or.any(params_acm%geometries(:)=="plate-free")) is_insect = .true.
-
-    ! Moving insect bodies require a complete mask update for each snapshot
-    moving_insect_body = .false.
-    if (any(params_acm%geometries == "Insect")) then
-        moving_insect_body = (Insects(1)%body_moves /= "no")
-    endif
 
     !-----------------------------------
     if (is_insect) call init_insect_data(overwrite=.true.)

@@ -568,18 +568,18 @@ contains
       ! ------- NOW DEFORMATION DATA ----------
       do i = 1, n_insects
          write(header(2+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_l:used"
-         write(header(3+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_l2:used"
          write(header(4+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_r:used"
+         write(header(3+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_l2:used"
          write(header(5+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_r2:used"
 
          write(header(6+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_l:rigid"
-         write(header(7+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_l2:rigid"
          write(header(8+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_r:rigid"
+         write(header(7+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_l2:rigid"
          write(header(9+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_r2:rigid"
 
          write(header(10+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_l:gradient_dalpha"
-         write(header(11+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_l2:gradient_dalpha"
          write(header(12+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_r:gradient_dalpha"
+         write(header(11+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_l2:gradient_dalpha"
          write(header(13+(i-1)*12), '(A, i0.2, A)') "insect", i, ":wing_r2:gradient_dalpha"
       end do
 
